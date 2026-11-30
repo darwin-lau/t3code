@@ -301,10 +301,10 @@ const makeHarnessFor = Effect.fnUntraced(function* (
     const store = yield* ProviderCredentialStore.make("codex-chatgpt", instanceId).pipe(
       Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     );
-    // Two minutes left: under the old 60s lead this would return the saved
-    // token unchanged; the Codex refresh lead must rotate it instead.
+    // 75s left: outside the old 60s refresh lead (no rotation) but inside the
+    // renewal margin a 60s Codex token cache needs (rotation required).
     const now = yield* Clock.currentTimeMillis;
-    const expiresAt = now + 2 * 60_000;
+    const expiresAt = now + 75_000;
     yield* store.set(new TextEncoder().encode(JSON.stringify({ ...record, expiresAt })));
   });
   return {
@@ -1750,15 +1750,14 @@ it.effect("telemetry failures do not fail a verified ChatGPT sign-in", () =>
     }),
   ),
 );
-it.effect("access rotates a token with less than one Codex poll interval left", () =>
+it.effect("access rotates a token inside the Codex renewal margin", () =>
   provision(
     Effect.gen(function* () {
       const h = yield* makeHarness;
       yield* h.signIn;
       yield* h.phase("succeeded");
-      // Codex polls its token helper about every 5 minutes; a token with only
-      // two minutes left would expire before Codex's next poll and fail the
-      // next request with a generic 400. Access must rotate it up front.
+      // Codex caches the token for its refresh interval; a token with only 75s
+      // left expires before the next request unless access rotates it up front.
       yield* h.seedNearExpiry;
       const renewed = yield* h.auth.access;
       assert.equal(h.refreshes(), 1);
